@@ -193,13 +193,56 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
 
     // ── Freemium — Compteur de questions ──────────────────────────────────────
     // Non connecté  : 0 question — connexion obligatoire
-    // Connecté free : 1 question gratuite (unique, pas de reset)
+    // Connecté free : 1 question gratuite / jour (3 questions / jour durant la Phase Test : 20 déc. 2026 – 10 janv. 2027)
     // Journalier    : 3 questions / 24h (reset après 24h)
     // Hebdomadaire  : 20 questions / 7 jours (reset après 7 jours)
     // Mensuel/Annuel: Illimité
-    const FREE_LIMIT_LOGGED_IN = 1;
+    const TEST_PHASE_START = new Date('2026-12-20T00:00:00+01:00').getTime();
+    const TEST_PHASE_END   = new Date('2027-01-10T23:59:59+01:00').getTime();
+
+    function isTestPhaseActive(date = new Date()) {
+        const ts = date.getTime();
+        return ts >= TEST_PHASE_START && ts <= TEST_PHASE_END;
+    }
+
+    function getWatDateKey(dateInput = new Date()) {
+        const d = new Date(dateInput);
+        if (isNaN(d.getTime())) return '';
+        return new Date(d.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
+    }
+
+    function getFreeDailyLimit() {
+        return isTestPhaseActive() ? 3 : 1;
+    }
+
+    const FREE_LIMIT_LOGGED_IN = getFreeDailyLimit();
     const FREE_LIMIT = FREE_LIMIT_LOGGED_IN;
     let questionsUsed = 0;
+
+    function applyTestPhaseUI() {
+        const active = isTestPhaseActive();
+        const banner = document.getElementById('testPhaseBanner');
+        const paywallSubtitle = document.getElementById('paywallSubtitle');
+        const freeBadge = document.getElementById('freePlanLimitBadge');
+        const freeFeature = document.getElementById('freePlanFeatureLimit');
+
+        if (active) {
+            if (banner) banner.classList.remove('hidden');
+            if (paywallSubtitle) {
+                paywallSubtitle.innerHTML = '<strong>Phase Test (20 déc. 2026 – 10 janv. 2027)</strong> : <strong>3 questions gratuites par jour</strong> après création de compte. Au-delà, passez à un plan supérieur pour profiter de toutes les fonctionnalités de <span class="text-navy">PROCURA</span>.';
+            }
+            if (freeBadge) freeBadge.textContent = '3 questions / jour (Phase Test)';
+            if (freeFeature) freeFeature.textContent = '3 questions par jour (Phase Test)';
+        } else {
+            if (banner) banner.classList.add('hidden');
+            if (paywallSubtitle) {
+                paywallSubtitle.innerHTML = '1 question gratuite par jour. Au-delà, passez à un plan supérieur pour profiter de toutes les fonctionnalités de <span class="text-navy">PROCURA</span>.';
+            }
+            if (freeBadge) freeBadge.textContent = '1 question / jour';
+            if (freeFeature) freeFeature.textContent = '1 question par jour';
+        }
+    }
+    applyTestPhaseUI();
 
     // Vérification rigoureuse de la validité temporelle des abonnements payants
     async function checkPlanExpiration() {
@@ -273,15 +316,16 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
             // 4. Notification courtoise
             const planNames = { daily: 'Journalier', weekly: 'Hebdomadaire', monthly: 'Mensuel', annual: 'Annuel' };
             const expiredLabel = planNames[plan] || plan;
-            alert(`Information Abonnement :\n\nVotre formule "${expiredLabel}" est arrivée à échéance.\n\nVotre compte est désormais repassé au plan Gratuit (1 question offerte par jour). Vous pouvez vous réabonner à tout moment en cliquant sur "Tarifs & Plans".`);
+            const freeLimit = getFreeDailyLimit();
+            const freeLabel = freeLimit > 1 ? `${freeLimit} questions offertes par jour` : '1 question offerte par jour';
+            alert(`Information Abonnement :\n\nVotre formule "${expiredLabel}" est arrivée à échéance.\n\nVotre compte est désormais repassé au plan Gratuit (${freeLabel}). Vous pouvez vous réabonner à tout moment en cliquant sur "Tarifs & Plans".`);
         }
     }
 
     function initQuota() {
-        // Pour le plan free, on réinitialise simplement le compteur local chaque jour
-        // (la vraie gestion de période se fait dans checkAndResetPeriod pour les plans payants)
+        // Pour le plan free, on réinitialise automatiquement le compteur local chaque jour calendaire (UTC+1)
         const lastDate = safeStorage.getItem('procura_last_date');
-        const today = new Date().toLocaleDateString();
+        const today = getWatDateKey();
         if (lastDate !== today) {
             safeStorage.setItem('procura_last_date', today);
             // Reset uniquement pour les profils free (les plans payants sont gérés ailleurs)
@@ -470,15 +514,15 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
 
         if (!userProfile) {
             // Connecté mais profil pas encore chargé : bénéfice du doute
-            return questionsUsed < FREE_LIMIT_LOGGED_IN;
+            return questionsUsed < getFreeDailyLimit();
         }
 
         const plan = userProfile.plan || 'free';
         if (plan === 'monthly' || plan === 'annual') return true;
         if (plan === 'weekly') return questionsUsed < 20;
         if (plan === 'daily')  return questionsUsed < 3;
-        // Plan gratuit connecté : 1 question/jour
-        return questionsUsed < FREE_LIMIT_LOGGED_IN;
+        // Plan gratuit connecté : 3 questions/jour en Phase Test, 1 question/jour hors Phase Test
+        return questionsUsed < getFreeDailyLimit();
     }
 
     function updateCounter() {
@@ -488,7 +532,10 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
 
         // Non connecté : inviter à se connecter
         if (!currentUser) {
-            counterText.innerHTML = '<strong>Connexion requise</strong> — <span style="font-size:0.85em">Créez un compte pour accéder à Procura</span>';
+            const guestHint = isTestPhaseActive()
+                ? 'Créez un compte gratuit (Phase Test : 3 questions/jour)'
+                : 'Créez un compte pour accéder à Procura';
+            counterText.innerHTML = `<strong>Connexion requise</strong> — <span style="font-size:0.85em">${guestHint}</span>`;
             if (counterEl) counterEl.classList.add('counter-exhausted');
             return;
         }
@@ -500,31 +547,34 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
             return;
         }
 
-        let limit = FREE_LIMIT_LOGGED_IN;
+        const plan = (userProfile && userProfile.plan) ? userProfile.plan : 'free';
+        let limit = getFreeDailyLimit();
         let periodLabel = 'aujourd\'hui';
 
-        if (userProfile) {
-            const plan = userProfile.plan || 'free';
-            if (plan === 'monthly' || plan === 'annual') {
-                const planLabel = plan === 'monthly' ? 'Mensuel' : 'Annuel';
-                counterText.innerHTML = `<strong>Plan ${planLabel}</strong> — Questions <strong>illimitées</strong>`;
-                if (counterEl) counterEl.classList.remove('counter-exhausted');
-                return;
-            }
-            if (plan === 'weekly') { limit = 20; periodLabel = 'cette semaine'; }
-            else if (plan === 'daily') { limit = 3; periodLabel = 'aujourd\'hui'; }
+        if (plan === 'monthly' || plan === 'annual') {
+            const planLabel = plan === 'monthly' ? 'Mensuel' : 'Annuel';
+            counterText.innerHTML = `<strong>Plan ${planLabel}</strong> — Questions <strong>illimitées</strong>`;
+            if (counterEl) counterEl.classList.remove('counter-exhausted');
+            return;
         }
+        if (plan === 'weekly') { limit = 20; periodLabel = 'cette semaine'; }
+        else if (plan === 'daily') { limit = 3; periodLabel = 'aujourd\'hui'; }
 
         const remaining = Math.max(0, limit - questionsUsed);
+        const testTag = (plan === 'free' && isTestPhaseActive()) ? ' <span style="opacity:0.85;font-size:0.85em;">(Phase Test)</span>' : '';
 
         if (remaining === 0) {
-            const period = userProfile && userProfile.plan === 'weekly' ? 'cette semaine' : userProfile && userProfile.plan === 'daily' ? 'aujourd\'hui' : 'aujourd\'hui';
-            counterText.innerHTML = `Quota épuisé ${period} — <strong class="choose-plan-trigger" onclick="window.goToStep('stepPlans'); document.getElementById('paywallModal').classList.remove('hidden');">Passer au plan supérieur</strong>`;
+            const period = plan === 'weekly' ? 'cette semaine' : 'aujourd\'hui';
+            if (plan === 'free' && isTestPhaseActive()) {
+                counterText.innerHTML = `Quota épuisé ${period} (Phase Test) — Revenez demain ou <strong class="choose-plan-trigger" onclick="window.goToStep('stepPlans'); document.getElementById('paywallModal').classList.remove('hidden');">Passer au plan supérieur</strong>`;
+            } else {
+                counterText.innerHTML = `Quota épuisé ${period} — <strong class="choose-plan-trigger" onclick="window.goToStep('stepPlans'); document.getElementById('paywallModal').classList.remove('hidden');">Passer au plan supérieur</strong>`;
+            }
             if (counterEl) counterEl.classList.add('counter-exhausted');
         } else {
-            const color = remaining <= 2 ? '#e55' : 'var(--color-gold)';
+            const color = remaining <= 1 ? '#e55' : 'var(--color-gold)';
             const plural = remaining > 1 ? 's' : '';
-            counterText.innerHTML = `<strong style="color:${color}">${remaining} question${plural}</strong> restante${plural} ${periodLabel}`;
+            counterText.innerHTML = `<strong style="color:${color}">${remaining} question${plural}</strong> restante${plural} ${periodLabel}${testTag}`;
             if (counterEl) counterEl.classList.remove('counter-exhausted');
         }
     }
@@ -634,8 +684,24 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
             }
 
             if (userProfile && userProfile.questions_asked !== undefined) {
-                questionsUsed = userProfile.questions_asked;
-                safeStorage.setItem('procura_q_count', questionsUsed);
+                const profilePlan = (userProfile.plan || 'free').toLowerCase();
+                const todayKey = getWatDateKey();
+                const lastUpdateKey = userProfile.updated_at ? getWatDateKey(userProfile.updated_at) : '';
+
+                // Réinitialisation quotidienne automatique pour les comptes gratuits
+                if (profilePlan === 'free' && lastUpdateKey && lastUpdateKey !== todayKey && userProfile.questions_asked > 0) {
+                    questionsUsed = 0;
+                    userProfile.questions_asked = 0;
+                    safeStorage.setItem('procura_q_count', '0');
+                    safeStorage.setItem('procura_last_date', todayKey);
+                    supabase.from('profiles').update({
+                        questions_asked: 0,
+                        updated_at: new Date().toISOString()
+                    }).eq('id', currentUser.id).then(() => {});
+                } else {
+                    questionsUsed = userProfile.questions_asked;
+                    safeStorage.setItem('procura_q_count', questionsUsed);
+                }
             }
 
             // Vérifier et appliquer la validité temporelle de l'abonnement
@@ -746,6 +812,7 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
     };
 
     window.openSignUpModal = function() {
+        selectedPlan = 'free';
         window.goToStep('stepSignUp');
     };
 
@@ -1646,13 +1713,17 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
 
         const content = document.createElement('div');
         content.className = 'message-content';
+        const welcomeOfferText = isTestPhaseActive()
+            ? `Après création de votre compte, vous bénéficierez d'un accès gratuit de <strong>3 questions par jour</strong> durant la <strong>Phase Test</strong> (du 20 déc. 2026 au 10 janv. 2027).`
+            : `Après connexion, vous bénéficierez d'<strong>une question gratuite par jour</strong> pour découvrir PROCURA.`;
+
         content.innerHTML = `
             <p><strong>Bienvenue sur PROCURA !</strong></p>
             <p>Pour poser votre question et accéder à notre assistant expert en marchés publics, veuillez vous <strong>connecter</strong> ou <strong>créer votre compte</strong>.</p>
-            <p>Après connexion, vous bénéficierez d'<strong>une question gratuite</strong> pour découvrir PROCURA.</p>
+            <p>${welcomeOfferText}</p>
             <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
                 <button onclick="window.goToStep('stepForm'); document.getElementById('paywallModal').classList.remove('hidden');" style="background:var(--color-gold);color:#111;border:none;padding:10px 20px;border-radius:8px;font-weight:700;cursor:pointer;font-size:0.9rem;">Se connecter</button>
-                <button onclick="window.goToStep('stepSignUp'); document.getElementById('paywallModal').classList.remove('hidden');" style="background:transparent;color:var(--color-gold);border:2px solid var(--color-gold);padding:10px 20px;border-radius:8px;font-weight:700;cursor:pointer;font-size:0.9rem;">Créer un compte</button>
+                <button onclick="window.openSignUpModal();" style="background:transparent;color:var(--color-gold);border:2px solid var(--color-gold);padding:10px 20px;border-radius:8px;font-weight:700;cursor:pointer;font-size:0.9rem;">Créer un compte</button>
             </div>
         `;
 
@@ -1663,7 +1734,7 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
         messageDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
-    // Message d'invitation à choisir un plan après la question gratuite
+    // Message d'invitation à choisir un plan après épuisement du quota gratuit
     function addUpgradePromptMessage() {
         const messageDiv = document.createElement('div');
         messageDiv.className = 'message bot';
@@ -1674,9 +1745,17 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
 
         const content = document.createElement('div');
         content.className = 'message-content';
+        const isFreeTest = (!userProfile || (userProfile.plan || 'free') === 'free') && isTestPhaseActive();
+        const titleMsg = isFreeTest
+            ? 'Vos 3 questions gratuites du jour ont été utilisées (Phase Test).'
+            : 'Votre quota gratuit du jour a été utilisé.';
+        const bodyMsg = isFreeTest
+            ? 'Votre quota se renouvellera automatiquement demain (3 nouvelles questions gratuites). Si vous souhaitez continuer dès maintenant, choisissez le plan qui correspond à vos besoins :'
+            : "Pour continuer à bénéficier de l'expertise PROCURA en marchés publics, choisissez le plan qui correspond à vos besoins :";
+
         content.innerHTML = `
-            <p><strong>Votre question gratuite a été utilisée.</strong></p>
-            <p>Pour continuer à bénéficier de l'expertise PROCURA en marchés publics, choisissez le plan qui correspond à vos besoins :</p>
+            <p><strong>${titleMsg}</strong></p>
+            <p>${bodyMsg}</p>
             <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
                 <button onclick="window.goToStep('stepPlans'); document.getElementById('paywallModal').classList.remove('hidden');" style="background:var(--color-gold);color:#111;border:none;padding:10px 20px;border-radius:8px;font-weight:700;cursor:pointer;font-size:0.9rem;">Voir les plans</button>
             </div>
@@ -2096,14 +2175,18 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
             // ── Increment question counter ──
             questionsUsed++;
             safeStorage.setItem('procura_q_count', questionsUsed);
-            safeStorage.setItem('procura_last_date', new Date().toLocaleDateString());
+            safeStorage.setItem('procura_last_date', getWatDateKey());
             
             // Synchroniser le compteur de questions dans Supabase si l'utilisateur est connecté
             if (supabase && currentUser) {
                 try {
+                    const activePlan = (userProfile && userProfile.plan) ? userProfile.plan.toLowerCase() : 'free';
+                    const updateData = activePlan === 'free'
+                        ? { questions_asked: questionsUsed, updated_at: new Date().toISOString() }
+                        : { questions_asked: questionsUsed };
                     await supabase
                         .from('profiles')
-                        .update({ questions_asked: questionsUsed })
+                        .update(updateData)
                         .eq('id', currentUser.id);
                 } catch (dbErr) {
                     console.error("Erreur lors de la mise à jour des questions dans la base de données :", dbErr);

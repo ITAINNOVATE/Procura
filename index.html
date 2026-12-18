@@ -134,6 +134,10 @@
             <div class="powered-by">Powered by Bass Consulting</div>
             <h2 class="hero-subtitle">Votre <span class="text-gold">assistant intelligent</span> des marchés publics</h2>
             <p class="hero-text">Posez votre question et obtenez une réponse immédiate et fiable.</p>
+            <div id="testPhaseBanner" class="hidden" style="margin:12px auto 0; display:inline-flex; align-items:center; gap:8px; background:rgba(212,175,55,0.14); border:1px solid rgba(212,175,55,0.45); color:#f8e7b0; padding:8px 16px; border-radius:999px; font-size:0.86rem; font-weight:500;">
+                <i data-lucide="sparkles" style="width:15px; height:15px; color:var(--color-gold); flex-shrink:0;"></i>
+                <span><strong>Phase Test (20 déc. 2026 – 10 janv. 2027)</strong> : Créez votre compte gratuitement et profitez de <strong>3 questions / jour</strong> !</span>
+            </div>
         </section>
 
         <!-- MAIN VIEW (Landing) -->
@@ -204,7 +208,7 @@
                 <div class="paywall-card" id="stepPlans">
                     <div class="paywall-main-header">
                         <h1>Choisissez le plan qui vous accompagne</h1>
-                        <p>1 question gratuite par jour. Au-delà, passez à un plan supérieur pour profiter de toutes les fonctionnalités de <span class="text-navy">PROCURA</span>.</p>
+                        <p id="paywallSubtitle">1 question gratuite par jour. Au-delà, passez à un plan supérieur pour profiter de toutes les fonctionnalités de <span class="text-navy">PROCURA</span>.</p>
                     </div>
 
                     <div class="paywall-grid">
@@ -213,9 +217,9 @@
                             <div class="plan-icon"><i data-lucide="gift"></i></div>
                             <div class="plan-name-v2">GRATUIT</div>
                             <div class="plan-price-v2">0$ <span class="price-sep">/</span> <span class="price-local">0 FCFA</span></div>
-                            <div class="plan-limit-badge blue-light">1 question / jour</div>
+                            <div class="plan-limit-badge blue-light" id="freePlanLimitBadge">1 question / jour</div>
                             <ul class="plan-features-v2">
-                                <li class="feat-ok">1 question par jour</li>
+                                <li class="feat-ok" id="freePlanFeatureLimit">1 question par jour</li>
                                 <li class="feat-ok">Réponse standard</li>
                                 <li class="feat-ok">Accès limité aux notions de base</li>
                                 <li class="feat-no">Pas d'accès multi-pays</li>
@@ -1517,6 +1521,6 @@
     </div>
 
     <script src="/api/app-config.js"></script>
-    <script src="script.js?v=20261106_v23"></script>
+    <script src="script.js?v=20261218_v24"></script>
 </body>
 </html>

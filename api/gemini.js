@@ -146,6 +146,17 @@ export default async function handler(req) {
 
     const isUserAdmin = authenticatedUser.email && adminEmails.includes(authenticatedUser.email.toLowerCase());
 
+    // ── Phase Test (20 Décembre 2026 au 10 Janvier 2027, heure WAT UTC+1) ──
+    const TEST_PHASE_START = new Date('2026-12-20T00:00:00+01:00').getTime();
+    const TEST_PHASE_END   = new Date('2027-01-10T23:59:59+01:00').getTime();
+    const nowTs = Date.now();
+    const isTestPhase = nowTs >= TEST_PHASE_START && nowTs <= TEST_PHASE_END;
+    const getWatDateKey = (dateInput = Date.now()) => {
+      const d = new Date(dateInput);
+      if (isNaN(d.getTime())) return '';
+      return new Date(d.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
+    };
+
     // Vérifier les quotas en base de données si l'utilisateur n'est pas admin
     if (!isUserAdmin) {
       try {
@@ -159,16 +170,28 @@ export default async function handler(req) {
           const profiles = await profileRes.json();
           const userProfile = profiles && profiles[0];
           const plan = (userProfile?.plan || 'free').toLowerCase();
-          const asked = Number(userProfile?.questions_asked || 0);
+          let effectiveAsked = Number(userProfile?.questions_asked || 0);
 
-          let maxAllowed = 1; // free
+          // Réinitialisation quotidienne automatique pour le plan gratuit (jour calendaire UTC+1)
+          if (plan === 'free' && userProfile?.updated_at) {
+            const lastDay = getWatDateKey(userProfile.updated_at);
+            const todayKey = getWatDateKey(nowTs);
+            if (lastDay && todayKey && lastDay !== todayKey) {
+              effectiveAsked = 0;
+            }
+          }
+
+          let maxAllowed = isTestPhase ? 3 : 1; // free : 3/jour en Phase Test, 1/jour hors Phase Test
           if (plan === 'annual' || plan === 'monthly') maxAllowed = Infinity;
           else if (plan === 'weekly') maxAllowed = 20;
           else if (plan === 'daily') maxAllowed = 3;
 
-          if (asked >= maxAllowed) {
+          if (effectiveAsked >= maxAllowed) {
+            const quotaMsg = (plan === 'free' && isTestPhase)
+              ? `Vous avez utilisé vos 3 questions gratuites d'aujourd'hui (Phase Test PROCURA). Votre quota se réinitialisera automatiquement demain, ou vous pouvez choisir un plan supérieur.`
+              : `Quota de questions atteint pour votre plan actuel (${plan}). Veuillez passer au plan supérieur pour continuer à bénéficier de l'expertise PROCURA.`;
             return new Response(JSON.stringify({
-              error: { message: `Quota de questions atteint pour votre plan actuel (${plan}). Veuillez passer au plan supérieur pour continuer à bénéficier de l'expertise PROCURA.` }
+              error: { message: quotaMsg }
             }), {
               status: 403,
               headers: { 'Content-Type': 'application/json' }
@@ -176,6 +199,11 @@ export default async function handler(req) {
           }
 
           // Décompter la question de manière asynchrone
+          // Pour le plan free, mettre à jour updated_at afin de suivre le jour calendaire du quota
+          const patchPayload = plan === 'free'
+            ? { questions_asked: effectiveAsked + 1, updated_at: new Date().toISOString() }
+            : { questions_asked: effectiveAsked + 1 };
+
           fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authenticatedUser.id)}`, {
             method: 'PATCH',
             headers: {
@@ -183,7 +211,7 @@ export default async function handler(req) {
               'Authorization': `Bearer ${SERVICE_ROLE_KEY}`,
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ questions_asked: asked + 1, updated_at: new Date().toISOString() })
+            body: JSON.stringify(patchPayload)
           }).catch(err => console.warn('[Proxy] Erreur incrément quota:', err.message));
         }
       } catch (profErr) {
