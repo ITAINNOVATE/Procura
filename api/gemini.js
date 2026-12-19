@@ -103,7 +103,7 @@ export default async function handler(req) {
     // ── VÉRIFICATION DE SÉCURITÉ & DE QUOTA (CÔTÉ SERVEUR) ──
     const SUPABASE_URL = process.env.SUPABASE_URL || 'https://yhutkoevddnydlvoqeqj.supabase.co';
     const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable__joMXcg0O_T1FSwR_3241g_x0MSmaqJ';
-    const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || SUPABASE_ANON_KEY;
+    const hasServiceRole = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
     const adminEmails = ['support@bassentreprises.com', 'arafathimorou@gmail.com', 'akiboubassabi@gmail.com'];
 
     const authHeader = req.headers.get('authorization') || req.headers.get('Authorization') || '';
@@ -159,11 +159,15 @@ export default async function handler(req) {
 
     // Vérifier les quotas en base de données si l'utilisateur n'est pas admin
     if (!isUserAdmin) {
+      // Utiliser la clé service_role si configurée, sinon le JWT de l'utilisateur (compatible RLS auth.uid() = id)
+      const dbApiKey = hasServiceRole ? process.env.SUPABASE_SERVICE_ROLE_KEY : SUPABASE_ANON_KEY;
+      const dbAuthToken = hasServiceRole ? process.env.SUPABASE_SERVICE_ROLE_KEY : token;
+
       try {
         const profileRes = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authenticatedUser.id)}&select=*`, {
           headers: {
-            'apikey': SERVICE_ROLE_KEY,
-            'Authorization': `Bearer ${SERVICE_ROLE_KEY}`
+            'apikey': dbApiKey,
+            'Authorization': `Bearer ${dbAuthToken}`
           }
         });
         if (profileRes.ok) {
@@ -207,8 +211,8 @@ export default async function handler(req) {
           fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authenticatedUser.id)}`, {
             method: 'PATCH',
             headers: {
-              'apikey': SERVICE_ROLE_KEY,
-              'Authorization': `Bearer ${SERVICE_ROLE_KEY}`,
+              'apikey': dbApiKey,
+              'Authorization': `Bearer ${dbAuthToken}`,
               'Content-Type': 'application/json'
             },
             body: JSON.stringify(patchPayload)

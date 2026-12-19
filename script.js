@@ -486,9 +486,10 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
                 ? currentUser.user_metadata.country.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()
                 : null;
 
+            const testPhaseOpen = isTestPhaseActive();
             const accessLevel = {
-                allowMultiCountry: isSupportAdmin || ['weekly', 'monthly', 'annual'].includes(currentPlan),
-                allowBailleurs: isSupportAdmin || ['weekly', 'monthly', 'annual'].includes(currentPlan)
+                allowMultiCountry: isSupportAdmin || testPhaseOpen || ['weekly', 'monthly', 'annual'].includes(currentPlan),
+                allowBailleurs: isSupportAdmin || testPhaseOpen || ['monthly', 'annual'].includes(currentPlan)
             };
 
             const queryId = ++searchQueryCounter;
@@ -1215,8 +1216,9 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
         
         if (supabase) {
             try {
-                // Direct fetch registration bypasses SDK internal network hangs/blockages
-                const signUpRes = await fetch(SUPABASE_URL + '/auth/v1/signup', {
+                // Inscription via proxy sécurisé avec secours direct vers Supabase
+                const signUpFetcher = isLocalhost ? fetch : customFetch;
+                const signUpRes = await signUpFetcher(SUPABASE_URL + '/auth/v1/signup', {
                     method: 'POST',
                     headers: {
                         'content-type': 'application/json',
@@ -1248,21 +1250,33 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
                 }
 
                 const sessionData = await signUpRes.json();
-                
-                // Initialize SDK session if token is returned (for instant login)
-                if (sessionData.access_token && sessionData.refresh_token) {
+                const createdUser = sessionData.user || (sessionData.id ? sessionData : null);
+                const hasActiveSession = Boolean(sessionData.access_token && sessionData.refresh_token);
+
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = "Créer mon compte";
+                }
+
+                // Cas 1 : Confirmation d'e-mail activée dans Supabase (pas encore de jeton de session)
+                if (createdUser && !hasActiveSession) {
+                    if (successEl) {
+                        successEl.textContent = "Compte créé avec succès ! Un e-mail de confirmation vient de vous être envoyé. Cliquez sur le lien dans votre boîte de réception puis connectez-vous.";
+                        successEl.classList.remove('hidden');
+                    }
+                    return;
+                }
+
+                // Cas 2 : Session active immédiate -> connexion instantanée
+                if (hasActiveSession) {
                     await supabase.auth.setSession({
                         access_token: sessionData.access_token,
                         refresh_token: sessionData.refresh_token
                     });
                 }
-                
-                const data = { user: sessionData.user };
-                
-                // Si le compte est créé, on connecte directement l'utilisateur
-                if (data && data.user) {
-                    currentUser = data.user;
-                    
+
+                if (createdUser) {
+                    currentUser = createdUser;
                     updateUIForLoggedIn();
 
                     const modal = document.getElementById('paywallModal');
@@ -1279,9 +1293,9 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
                     (async () => {
                         try {
                             await supabase.from('profiles').insert([{
-                                id: data.user.id,
+                                id: createdUser.id,
                                 email: email,
-                                plan: selectedPlan || 'free',
+                                plan: 'free',
                                 profile_type: dbProfileType
                             }]);
                         } catch (pErr) {
@@ -1290,7 +1304,7 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
                         await syncUserProfile();
                         updateUIForLoggedIn();
                     })();
-                    
+
                     return;
                 }
                 
@@ -2000,8 +2014,9 @@ Toutes tes réponses doivent être aérées, élégantes et structurées :
         // ── Vérification de l'accès au contenu selon le plan ──────
         const isSupportAdmin = currentUser && currentUser.email && currentUser.email.toLowerCase().trim() === 'support@bassentreprises.com';
         const currentPlan = isSupportAdmin ? 'annual' : (userProfile ? (userProfile.plan || 'free') : 'free');
-        const allowsBailleurs = isSupportAdmin || ['monthly', 'annual'].includes(currentPlan);
-        const allowsMultiCountry = isSupportAdmin || ['weekly', 'monthly', 'annual'].includes(currentPlan);
+        const testPhaseOpen = isTestPhaseActive();
+        const allowsBailleurs = isSupportAdmin || testPhaseOpen || ['monthly', 'annual'].includes(currentPlan);
+        const allowsMultiCountry = isSupportAdmin || testPhaseOpen || ['weekly', 'monthly', 'annual'].includes(currentPlan);
 
         // Bailleurs couverts par notre base documentaire (BM, BAD, BID, AFD, BOAD)
         const bailleurKeywords = [
